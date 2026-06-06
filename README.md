@@ -11,7 +11,7 @@ No login, no SaaS backend, no telemetry leaves your machine — all state lives 
 Inside a Claude Code session, run:
 
 ```
-/plugin marketplace add ozkilim/capex-plugin
+/plugin marketplace add ozkilim/capex-code
 /plugin install capex@capex-marketplace
 ```
 

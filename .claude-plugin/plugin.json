@@ -1,7 +1,7 @@
 {
   "name": "capex",
   "description": "CAPEX \u2014 Token-efficient Claude Code tools with live savings tracking",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "author": {
     "name": "CAPEX"
   }
