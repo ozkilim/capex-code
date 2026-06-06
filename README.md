@@ -1,2 +1,147 @@
-# capex-code
-CAPEX — token-efficient Claude Code tools (obfuscated distribution; dev source is private)
+# CAPEX
+
+CAPEX is a free Claude Code plugin that lowers your token spend. It replaces Claude Code's built-in file tools (Read, Edit, Write, Grep, Glob, NotebookEdit) with token-efficient alternatives and adds AST-aware navigation, compact test/build runners, and a compact `git` — then shows your estimated savings live in the status line.
+
+The wins come from two levers: **fewer roundtrips** (one `Search` replaces Glob + Grep + several Reads; one batched `Edit` applies many changes at once) and **smaller context** (return a symbol's signature instead of a whole file; return only failing tests, not a runner's full output).
+
+No login, no SaaS backend, no telemetry leaves your machine — all state lives in `~/.capex/`.
+
+## Install
+
+Inside a Claude Code session, run:
+
+```
+/plugin marketplace add ozkilim/capex-plugin
+/plugin install capex@capex-marketplace
+```
+
+Then **restart Claude Code** and **activate with a token** (required):
+
+```
+/capex-login --token <token>
+```
+
+Get a token from your CAPEX dashboard. Until a valid token is set, CAPEX runs in a locked state — the `capex:code-free` fallback agent is active, the CAPEX tools are disabled, and Claude Code's built-in tools work normally. Once activated, the `capex:code` agent takes over and the CAPEX tools unlock. See [Activation & quota](#activation--quota).
+
+Apart from the token, that's the whole install — there is **no `npm install` step**. Dependencies are vendored into the repo and are all pure-JS or portable wasm (no native binaries), so the plugin works the moment it's cloned, identically on macOS, Linux, and Windows.
+
+## Tools
+
+All tools are exposed as `mcp__plugin_capex_code__<Name>`. The `capex:code` agent prefers them over the built-ins.
+
+**Explore & navigate**
+- `Map` — one-call repo skeleton: every source file with the symbols it defines (no bodies). Use first on an unfamiliar repo.
+- `Search` — glob + regex + context in one call; replaces Glob + Grep + reads.
+- `Outline` — AST symbol outline for one or more files, no bodies.
+- `Where` — a symbol's definition **and** all call sites across the repo, in one call (fuses Def + Refs).
+- `Refs` / `Def` — AST-precise references / definitions of a symbol.
+- `Imports` — dependency edges: who imports a module, or what a file imports.
+
+**Read**
+- `Read` — file read with line numbers; `signatures_only` mode elides bodies for large files.
+- `View` — read exactly one function/class/method by name (AST-located), not the whole file.
+
+**Edit**
+- `Edit` — batch many edits across files in one atomic, whitespace-tolerant call.
+- `Replace` — server-side multi-file find/replace; returns a tiny summary instead of re-emitting edits.
+- `Insert` — add code at an AST-anchored position (after/before a symbol) without quoting surrounding code.
+- `Write` — create or overwrite a file.
+
+**Run & inspect**
+- `RunTests` — run tests and return only failures + a pass/fail count. Supports Node (`node --test`), pytest, jest, and vitest.
+- `Run` — run a build/lint/typecheck command and return only the exit code + error lines.
+- `Git` — compact git: `status` / `diff` / `log` / `add` / `commit` / `push` / `pull` / `branch`. Returns the essence (grouped status, per-file `+/-` diff, one-line log, `ok <sha>`) instead of git's verbose output.
+- `Sql` — query a SQLite database directly instead of shelling out.
+
+## Activation & quota
+
+CAPEX requires a token to run. The entitlement gate (`src/entitlement.js`) is the single place that decides whether the tools are unlocked, and it drives two enforcement points:
+
+- **Agent swap** — on each session start, CAPEX sets the active agent to `capex:code` when unlocked or `capex:code-free` when locked (no/invalid token, or quota exhausted). The fallback agent disables the CAPEX MCP tools and restores the built-ins.
+- **Server backstop** — the MCP server also refuses to serve any tool while locked, so the tools stay disabled even if the agent is changed.
+
+Usage is **metered** against the savings tracked in `~/.capex` over a rolling period; when the allowance is used up, CAPEX locks until the period resets. The status line and `/capex-savings` show the current state.
+
+### Server entitlement (authoritative)
+
+The gate runs in one of two modes:
+
+- **Local mode** (default before a backend exists) — usage is metered against `~/.capex` and caps come from `~/.capex/config.json` / env. Resettable locally; fine for trials.
+- **Server-authoritative mode** — once the machine verifies with the CAPEX server, the server's verdict governs. The plugin caches the entitlement to `~/.capex/entitlement-cache.json`; the SessionStart hook and each savings push refresh it, and the gate is **fail-closed** (a stale cache locks until re-verified). This makes the quota non-resettable and keys centrally revocable.
+
+The backend lives in [`server/`](server/) — Vercel functions + Supabase, with three endpoints (`/api/entitlement`, `/api/telemetry/savings`, `/api/keys`). See [`server/README.md`](server/README.md) to deploy and mint tokens. Point the plugin at it with `CAPEX_API_URL`.
+
+> **Note on enforcement.** Even server-authoritative, this is strong **deterrence, not DRM** — the gate runs on the user's machine, so a determined user could patch it. The server makes the quota authoritative (non-resettable, revocable, real-metered); pair it with the obfuscation step for a higher bar.
+
+## Status line
+
+**The status line installs itself — no manual setup.** On every session start, CAPEX's `SessionStart` hook writes the status-line command into `~/.claude/settings.json`, pointing at the current install. So after install + restart the savings indicator just appears, and it survives reinstalls and version bumps (the hook refreshes the path to the live install).
+
+It is idempotent and respectful: it adds a status line only if you have none, refreshes its own (even at a stale path), and **never touches a custom status line of yours**.
+
+```
+💰 CAPEX v0.2.2 · $0.12 session · $12.40 lifetime · 4.2k tok · 3.4s · 7 rt
+```
+
+It shows your running **session** and **lifetime** savings from the first render (so there's always a meaningful number), and adds the per-session token/time/roundtrip detail once the session's first CAPEX tool runs.
+
+To opt out, set your own `statusLine` (CAPEX won't overwrite it) or uninstall. Because a hook can't run after uninstall, run `/capex-uninstall` *before* removing the plugin (see [Uninstall](#uninstall)).
+
+## Commands
+
+- `/capex-savings` — full report of estimated dollars, tokens, time, and roundtrips saved this session and lifetime.
+- `/capex-status` — the one-line status string.
+- `/capex-login --token <token>` — link this machine to your CAPEX web dashboard so savings sync (optional).
+- `/capex-uninstall` — remove everything CAPEX wrote to your settings; run before `/plugin uninstall`.
+
+## Verify it's working
+
+After install + restart:
+
+1. **Agent active** — the session uses `capex:code` (built-in Read/Edit/Write/Grep/Glob are blocked).
+2. **Search is used** — ask *"Find every place in this repo that imports `fs`."* The call shows as `mcp__plugin_capex_code__Search`.
+3. **Edits batch** — ask *"Rename `foo` to `bar` in files `a.ts` and `b.ts`."* You get a single `Edit` call with an `edits` array of length 2.
+4. **Savings tracked** — run `/capex-savings` and watch the status line update after the next tool call.
+
+For offline development, `npm test` runs the unit suite plus a standalone MCP server smoke test (`scripts/smoketest.js`).
+
+## How savings are estimated
+
+Savings are measured in **one place**: the MCP server records each tool call from the accurate result metadata, via [`src/record.js`](src/record.js) — the single source of truth. The same `~/.capex/lifetime.json` it writes is what the status line displays and what the entitlement gate meters, so the number you see, the number stored against your token, and the kill-switch all agree.
+
+The figures are **heuristic estimates**, not measured billing — every figure is labeled "est." The model lives in [`src/savings-model.js`](src/savings-model.js) and is transcript-grounded:
+
+- A saved roundtrip is priced at **this session's real average per-turn token cost**, read from the live transcript — not a flat constant. Before any turn exists it falls back to `FALLBACK_ROUNDTRIP_TOKENS`.
+- Per-tool crediting is deliberately conservative: a batched `Edit` saves one roundtrip per edit beyond the first; a multi-file `Replace` ~one per file; a `Search` one roundtrip only when it matches; `signatures_only` Read / `View` / `Outline` save context size (the elided lines never enter context); `RunTests` / `Run` / `Git` credit the re-billed output they suppress.
+- Dollar figures use the Sonnet input price (`$3.00 / Mtok`).
+
+Treat the result as a directional indicator of effort saved, not an invoice. To tune, edit the constants at the top of [`src/savings-model.js`](src/savings-model.js): `PRICE_INPUT_PER_MTOK`, `PRICE_OUTPUT_PER_MTOK`, and `FALLBACK_ROUNDTRIP_TOKENS`.
+
+## macOS nvm fix (read this if hooks fail)
+
+If you use nvm to manage Node on macOS, plugin hooks and the MCP server may fail with `node: command not found`, because Claude Code spawns them with a minimal `PATH`. Symlink your Node binary into a standard location (no `sudo` needed on most macOS installs):
+
+```bash
+ln -s "$(which node)" /usr/local/bin/node
+```
+
+## Uninstall
+
+Run the cleanup command **first, while the plugin is still installed** (a hook can't run after uninstall, so the self-installed status line must be removed beforehand):
+
+```
+/capex-uninstall
+```
+
+This removes everything CAPEX wrote outside its own dir — the status line, a pinned `"agent": "capex:code"`, and CAPEX permission entries — while leaving any custom status line of yours untouched. It keeps your lifetime savings in `~/.capex`; pass `--purge` (`/capex-uninstall --purge`) to delete those too.
+
+Then remove the plugin itself and restart Claude Code:
+
+```
+/plugin uninstall capex@capex-marketplace
+/plugin marketplace remove capex-marketplace
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
