@@ -60,7 +60,7 @@ CAPEX requires a token to run. The entitlement gate (`src/entitlement.js`) is th
 - **Agent swap** — on each session start, CAPEX sets the active agent to `capex:code` when unlocked or `capex:code-free` when locked (no/invalid token, or quota exhausted). The fallback agent disables the CAPEX MCP tools and restores the built-ins.
 - **Server backstop** — the MCP server also refuses to serve any tool while locked, so the tools stay disabled even if the agent is changed.
 
-Usage is **metered** against the savings tracked in `~/.capex` over a rolling period; when the allowance is used up, CAPEX locks until the period resets. The status line and `/capex-savings` show the current state.
+Each token is **time-limited** (a hard expiry, 30 days by default from when it's issued) and **bound to a single machine** (the first machine to activate it claims it; another machine gets a `bound_elsewhere` lock). The status line shows a live `⏳ expires in Nd` countdown, and `/capex-savings` shows the token's status and expiry date. A token can be revoked centrally at any time (kill switch). Usage can additionally be **metered** against the savings tracked in `~/.capex`; when any limit trips, CAPEX locks. The status line and `/capex-savings` show the current state.
 
 ### Server entitlement (authoritative)
 

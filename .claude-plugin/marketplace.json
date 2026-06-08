@@ -11,7 +11,7 @@
       "name": "capex",
       "source": "./",
       "description": "Token-efficient file tools + live savings dashboard",
-      "version": "0.4.5"
+      "version": "0.5.0"
     }
   ]
 }
